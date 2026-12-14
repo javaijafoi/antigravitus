@@ -1381,3 +1381,11 @@ Validação final desta retomada: derivados conferidos; check_project 0 erros/7 
 - **Custo:** a morte #16 (-4.493 EXP) e ~1,5 h de kite e de rotina; erro meu ao confundir o menu de morte com queda de conexão.
 - **Próximo:** plano 047 §5.
 
+### 2026-12-13 · — · Gemini (antigravity)
+- **Mudou:** `js/main.js`, `js/mapa_grade.js`, `css/layout.css`, `index.html`, `mapa.html`, `ficha.html`, `sobre.html`, `abates.html`, `sitemap.xml`, `.vercelignore`, `CHANGELOG.md` (novo).
+- **Por quê:** após rebase com `origin/main` e auditoria de logs/console em navegador headless, corrigimos requisições 404 recorrentes de `data/heroes/antigravitus/state.json`, interpolações sem escape HTML, skip-link `#main-content` quebrado em `mapa.html`, ausência de `feedback.js` em `mapa.html`/`sobre.html`, ausência de contexto/SEO nas páginas secundárias e falta de busca nas crônicas/NPCs do mapa/filtros em `abates.html`.
+- **Como foi verificado:** Chrome headless (0 erros de console/HTTP em todas as páginas e fluxos interativos), `python scripts/check_project.py` (0 erros, 9 avisos pré-existentes) e `python -B -m unittest discover -s scripts -p "test_*.py"` (485 testes OK).
+- **Custo:** nenhum no motor (`automato/`) ou dados de campanha; adicionado `CHANGELOG.md` na raiz (excluído da Vercel via `.vercelignore`).
+- **Próximo:** acompanhar o deploy de produção na Vercel após `git push origin main`.
+
+

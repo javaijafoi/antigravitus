@@ -83,6 +83,12 @@
       <aside class="reading-sidebar" aria-label="Índice de leitura">
         <details class="archive-index" id="archive-index" open>
           <summary>Explorar esta temporada</summary>
+          <div class="chronicle-search-wrap">
+            <label class="sr-only" for="chronicle-search">Buscar nesta temporada</label>
+            <input type="search" id="chronicle-search" class="chronicle-search-input" placeholder="Buscar por título, marca ou trecho…" autocomplete="off">
+            <div class="chronicle-search-status" id="chronicle-search-status" role="status" aria-live="polite" hidden></div>
+            <div class="chronicle-search-results" id="chronicle-search-results" hidden></div>
+          </div>
           <nav class="grid-nav-container" aria-label="Dias e capítulos">
             <div class="grid-nav-header"><div class="grid-nav-title-wrap"><span class="grid-icon" aria-hidden="true"></span><h3 class="grid-title">Ciclos e dias</h3><span class="grid-subtitle" id="grid-page-indicator">Carregando…</span></div>
               <div class="grid-actions-group"><button class="nav-action-btn" id="btn-toggle-order"><span id="order-label-text">Mais recentes</span></button><button class="nav-action-btn" id="btn-jump-latest"><span id="latest-badge-text">Último dia</span></button></div>

@@ -15,6 +15,19 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-48.png" type="image/png" sizes="48x48">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="canonical" href="https://antigravitus.javaijafoi.dev/abates">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <meta property="og:title" content="Relatório de Abates (Nível 20 ao 28) — Crônicas de Midgaard">
+  <meta property="og:description" content="Telemetria documental de monstros abatidos por Grebolius entre o Nível 20 e o Nível 28, com XP e loot.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://antigravitus.javaijafoi.dev/abates">
+  <meta property="og:site_name" content="Antigravitus">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:image" content="https://antigravitus.javaijafoi.dev/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Relatório de Abates (Nível 20 ao 28) — Crônicas de Midgaard">
+  <meta name="twitter:description" content="Telemetria documental de monstros abatidos por Grebolius entre o Nível 20 e o Nível 28, com XP e loot.">
+  <meta name="twitter:image" content="https://antigravitus.javaijafoi.dev/og.png">
   <style>
     .report-table-wrap {
       overflow-x: auto;
@@ -102,8 +115,16 @@
       </nav>
     </div>
   </header>
+  <section class="journey-context" aria-label="Escolha sua leitura">
+    <div class="container">
+      <div class="hero-selector-wrap"><label for="hero-select">01 / Personagem</label><select id="hero-select" class="hero-select" aria-label="Trocar personagem"><option>Carregando personagens…</option></select></div>
+      <div class="season-selector-wrap" id="season-selector-wrap" hidden><label for="season-select">02 / Temporada</label><select id="season-select" class="season-select" aria-label="Trocar temporada"><option>Carregando temporadas…</option></select></div>
+      <a class="context-link" id="context-return" href="index.html">Explorar as crônicas ↗</a>
+    </div>
+  </section>
 
   <main class="container" id="main-content" style="padding-top: 2rem; padding-bottom: 3rem;">
+    <p id="load-status" class="load-status" role="status" hidden></p>
     <article class="about-card">
       <div class="about-header">
         <div class="about-avatar" style="font-size: 2.5rem;">⚔️</div>
@@ -125,15 +146,21 @@
           Total de <strong>384 abates confirmados</strong> no intervalo de níveis, acumulando mais de <strong>19.600 moedas de ouro</strong> e impulsionando a personagem do Grau 20 até o Grau 28.
         </p>
 
+        <div class="abates-controls">
+          <label class="sr-only" for="abates-filter">Filtrar monstros ou locais</label>
+          <input type="search" id="abates-filter" class="abates-filter-input" placeholder="Filtrar por monstro, loot ou local…" autocomplete="off">
+          <span class="abates-filter-count" id="abates-filter-count" role="status" aria-live="polite">13 tipos · 384 abates</span>
+        </div>
+
         <div class="report-table-wrap">
-          <table class="report-table">
+          <table class="report-table" id="abates-table">
             <thead>
               <tr>
-                <th>Monstro</th>
-                <th>Abates</th>
-                <th>XP por Bicho (Faixa / Média)</th>
-                <th>Loot em Moedas & Itens</th>
-                <th>Local Principal</th>
+                <th aria-sort="none"><button type="button" class="sort-th-btn" data-sort="monster">Monstro <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="descending"><button type="button" class="sort-th-btn" data-sort="kills">Abates <span aria-hidden="true">↓</span></button></th>
+                <th aria-sort="none"><button type="button" class="sort-th-btn" data-sort="xp">XP por Bicho (Faixa / Média) <span aria-hidden="true">↕</span></button></th>
+                <th>Loot em Moedas &amp; Itens</th>
+                <th aria-sort="none"><button type="button" class="sort-th-btn" data-sort="location">Local Principal <span aria-hidden="true">↕</span></button></th>
               </tr>
             </thead>
             <tbody>
@@ -280,6 +307,83 @@
     </div>
   </footer>
 
+<script src="js/main.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const table = document.getElementById("abates-table");
+  const filterInput = document.getElementById("abates-filter");
+  const countEl = document.getElementById("abates-filter-count");
+  if (!table || !filterInput) return;
+
+  const tbody = table.querySelector("tbody");
+  const rows = Array.from(tbody.querySelectorAll("tr"));
+  const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+  function parseKills(tr) {
+    return parseInt(tr.children[1]?.textContent.replace(/\D/g, "") || "0", 10) || 0;
+  }
+
+  function parseXp(tr) {
+    const txt = tr.children[2]?.textContent || "";
+    const avgMatch = txt.match(/m[eé]dia\s*~?\s*([\d.]+)/i);
+    const numStr = avgMatch ? avgMatch[1] : (txt.match(/[\d.]+/) || ["0"])[0];
+    return parseInt(numStr.replace(/\./g, ""), 10) || 0;
+  }
+
+  function updateCount() {
+    let visible = 0;
+    let kills = 0;
+    rows.forEach((tr) => {
+      if (!tr.hidden) {
+        visible++;
+        kills += parseKills(tr);
+      }
+    });
+    if (countEl) {
+      countEl.textContent = `${visible} ${visible === 1 ? "tipo" : "tipos"} · ${kills} abates`;
+    }
+  }
+
+  filterInput.addEventListener("input", () => {
+    const q = norm(filterInput.value.trim());
+    rows.forEach((tr) => {
+      tr.hidden = !!q && !norm(tr.textContent).includes(q);
+    });
+    updateCount();
+  });
+
+  let currentCol = "kills";
+  let currentDir = -1;
+  table.querySelectorAll("button.sort-th-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const col = btn.dataset.sort;
+      if (currentCol === col) currentDir *= -1;
+      else {
+        currentCol = col;
+        currentDir = (col === "kills" || col === "xp") ? -1 : 1;
+      }
+
+      table.querySelectorAll("thead th").forEach((th) => {
+        th.setAttribute("aria-sort", "none");
+        const icon = th.querySelector(".sort-th-btn span");
+        if (icon) icon.textContent = "↕";
+      });
+      const activeTh = btn.closest("th");
+      if (activeTh) activeTh.setAttribute("aria-sort", currentDir === 1 ? "ascending" : "descending");
+      const icon = btn.querySelector("span");
+      if (icon) icon.textContent = currentDir === 1 ? "↑" : "↓";
+
+      rows.sort((a, b) => {
+        if (col === "kills") return (parseKills(a) - parseKills(b)) * currentDir;
+        if (col === "xp") return (parseXp(a) - parseXp(b)) * currentDir;
+        const idx = col === "location" ? 4 : 0;
+        return a.children[idx].textContent.trim().localeCompare(b.children[idx].textContent.trim(), "pt-BR") * currentDir;
+      });
+      rows.forEach((tr) => tbody.appendChild(tr));
+    });
+  });
+});
+</script>
 <script src="/feedback.js" data-app="antigravitus" defer></script>
 </body>
 </html>

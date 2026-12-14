@@ -25,6 +25,7 @@
   const NS = "http://www.w3.org/2000/svg";
 
   function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  function norm(t) { return String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function el(tag, attrs, pai) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (pai) pai.appendChild(e); return e; }
   const cx = s => s.x * P + P / 2, cy = s => s.y * P + P / 2;
 
@@ -38,7 +39,7 @@
       '  <div class="mg-abas layers-tabs-wrap" role="tablist" aria-label="Zonas"></div>' +
       '  <div class="mg-barra">' +
       '    <div class="map-search-box mg-busca"><span class="map-search-icon">🔍</span>' +
-      '      <input type="search" class="map-search-input" placeholder="Buscar sala por nome ou id…" autocomplete="off" aria-label="Buscar sala">' +
+      '      <input type="search" class="map-search-input" placeholder="Buscar sala por nome, número, NPC ou id…" autocomplete="off" aria-label="Buscar sala">' +
       '      <div class="mg-resultados" hidden></div></div>' +
       '    <button type="button" class="map-btn-tool mg-bt-avisos" title="Lista para validar o mapa"></button>' +
       '  </div>' +
@@ -155,10 +156,10 @@
       modoAvisos = false; btAv.classList.remove("active");
       tituloLista.textContent = "Legenda · " + z.nome;
       filtro.hidden = false;
-      const f = filtro.value.trim().toLowerCase();
+      const f = norm(filtro.value.trim());
       legenda.textContent = "";
       z.salas.forEach(s => {
-        if (f && !(s.name.toLowerCase().includes(f) || s.id.toLowerCase().includes(f) || String(s.num) === f)) return;
+        if (f && !(norm(s.name).includes(f) || norm(s.id).includes(f) || String(s.num) === f || (s.npcs || []).some(n => norm(n).includes(f)))) return;
         const li = document.createElement("li"), b = document.createElement("button");
         b.type = "button"; b.dataset.id = s.id; if (s.id === salaAtual) b.className = "sel";
         b.innerHTML = '<span class="n">' + s.num + "</span><span>" + esc(s.rotulo) + "</span>" + (avisosPorSala[s.id] ? '<span class="t">⚠</span>' : "");
@@ -235,9 +236,12 @@
 
     function mostrarDica(s) {
       const r = svg.getBoundingClientRect(), m = svg.getScreenCTM();
+      if (!m || !r.width) return;
+      const x = Math.max(48, Math.min(r.width - 48, m.a * cx(s) + m.e - r.left));
+      const y = Math.max(28, Math.min(r.height - 12, m.d * (s.y * P + M) + m.f - r.top));
       dica.textContent = s.num + " · " + s.rotulo;
-      dica.style.left = (m.a * cx(s) + m.e - r.left) + "px";
-      dica.style.top = (m.d * (s.y * P + M) + m.f - r.top) + "px";
+      dica.style.left = x + "px";
+      dica.style.top = y + "px";
       dica.hidden = false;
     }
 
@@ -280,13 +284,21 @@
       b.onclick = () => (b.dataset.z === "in" ? zoom(1 / 1.3) : b.dataset.z === "out" ? zoom(1.3) : ajustar());
     });
 
-    // busca em todas as zonas
-    busca.addEventListener("input", () => {
-      const t = busca.value.trim().toLowerCase();
-      res.textContent = "";
-      if (!t) { res.hidden = true; return; }
+    // busca em todas as zonas (nome, id, número, apelidos e NPCs)
+    function buscarSalas(texto) {
+      const t = norm(texto.trim());
+      if (!t) return [];
       const achados = [];
-      D.zonas.forEach(z => z.salas.forEach(s => { if (s.name.toLowerCase().includes(t) || s.id.toLowerCase().includes(t)) achados.push([z, s]); }));
+      D.zonas.forEach(z => z.salas.forEach(s => {
+        const campos = [s.name, s.id, String(s.num), ...(s.aliases || []), ...(s.npcs || []), ...(s.npcs_confirmados || [])];
+        if (campos.some(c => norm(c).includes(t))) achados.push([z, s]);
+      }));
+      return achados;
+    }
+    busca.addEventListener("input", () => {
+      const achados = buscarSalas(busca.value);
+      res.textContent = "";
+      if (!busca.value.trim()) { res.hidden = true; return; }
       achados.slice(0, 40).forEach(([z, s]) => {
         const b = document.createElement("button"); b.type = "button";
         b.innerHTML = "<b>" + s.num + "</b> · " + esc(s.rotulo) + " <small>· " + esc(z.nome) + "</small>";
@@ -295,6 +307,13 @@
       });
       if (!achados.length) res.innerHTML = '<button type="button" disabled>nenhuma sala</button>';
       res.hidden = false;
+    });
+    busca.addEventListener("keydown", ev => {
+      if (ev.key === "Escape") { res.hidden = true; busca.blur(); }
+      else if (ev.key === "Enter") {
+        const primeiro = res.querySelector("button:not([disabled])");
+        if (primeiro) { ev.preventDefault(); primeiro.click(); }
+      }
     });
     document.addEventListener("click", ev => { if (!ev.target.closest || !ev.target.closest(".mg-busca")) res.hidden = true; }, sinal);
 

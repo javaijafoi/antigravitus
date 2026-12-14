@@ -20,6 +20,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const linkCronicas = document.getElementById("link-cronicas");
   const linkFicha = document.getElementById("link-ficha");
   const linkMapa = document.getElementById("link-mapa");
+  const linkAbates = document.getElementById("link-abates");
   const fichaContainer = document.getElementById("ficha-container");
   const btnBackCronicas = document.getElementById("btn-back-cronicas");
   const cycleSummaryContainer = document.getElementById("cycle-summary-container");
@@ -71,6 +72,126 @@ document.addEventListener("DOMContentLoaded", async () => {
   let seasonLoadVersion = 0;
   let chaptersLoadError = false;
 
+  const chronicleSearchInput = document.getElementById("chronicle-search");
+  const chronicleSearchStatus = document.getElementById("chronicle-search-status");
+  const chronicleSearchResults = document.getElementById("chronicle-search-results");
+
+  function normalizeSearchText(value) {
+    return String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function clearChronicleSearch() {
+    if (chronicleSearchInput) chronicleSearchInput.value = "";
+    if (chronicleSearchStatus) { chronicleSearchStatus.textContent = ""; chronicleSearchStatus.hidden = true; }
+    if (chronicleSearchResults) { chronicleSearchResults.innerHTML = ""; chronicleSearchResults.hidden = true; }
+  }
+
+  function buildSearchSnippet(texts, queryNorm) {
+    for (const raw of texts) {
+      const text = String(raw ?? "");
+      if (!text) continue;
+      const norm = normalizeSearchText(text);
+      const idx = norm.indexOf(queryNorm);
+      if (idx !== -1) {
+        const start = Math.max(0, idx - 32);
+        const end = Math.min(text.length, idx + queryNorm.length + 58);
+        return (start > 0 ? "…" : "") + text.slice(start, end).trim() + (end < text.length ? "…" : "");
+      }
+    }
+    return "";
+  }
+
+  function runChronicleSearch() {
+    if (!chronicleSearchInput || !chronicleSearchResults || !chronicleSearchStatus) return;
+    const rawQuery = chronicleSearchInput.value.trim();
+    if (!rawQuery) {
+      chronicleSearchStatus.textContent = "";
+      chronicleSearchStatus.hidden = true;
+      chronicleSearchResults.innerHTML = "";
+      chronicleSearchResults.hidden = true;
+      return;
+    }
+
+    const q = normalizeSearchText(rawQuery);
+    const matches = [];
+
+    if (isChapterSeason()) {
+      const chapters = (chaptersData && chaptersData.chapters) || [];
+      chapters.forEach(ch => {
+        const badge = ch.kind === "prologo" ? "Prólogo" : `Cap. ${ch.id}`;
+        const title = ch.title || `Capítulo ${ch.id}`;
+        const fields = [badge, title, ch.excerpt || "", ch.in_game_time || "", ...(ch.tags || []), ...(ch.content || [])];
+        if (fields.some(f => normalizeSearchText(f).includes(q))) {
+          const snippet = buildSearchSnippet([ch.excerpt || "", ...(ch.content || [])], q);
+          matches.push({ kind: "chapter", id: ch.id, badge, title, snippet });
+        }
+      });
+    } else {
+      const ordered = [...allPosts].sort((a, b) => (sortOrder === "desc" ? b.id - a.id : a.id - b.id));
+      ordered.forEach(p => {
+        const badge = p.day || `Dia ${p.id}`;
+        const title = p.title || "";
+        const fields = [badge, title, p.date || "", p.in_game_time || "", ...(p.tags || []), ...(p.content || [])];
+        if (fields.some(f => normalizeSearchText(f).includes(q))) {
+          const snippet = buildSearchSnippet(p.content || [], q);
+          matches.push({ kind: "day", id: p.id, badge, title, snippet });
+        }
+      });
+    }
+
+    chronicleSearchStatus.hidden = false;
+    chronicleSearchStatus.textContent = matches.length
+      ? (matches.length > 15
+        ? `${matches.length} resultados nesta temporada (mostrando 15)`
+        : `${matches.length} ${matches.length === 1 ? "resultado" : "resultados"} nesta temporada`)
+      : "Nenhum trecho encontrado nesta temporada.";
+
+    if (!matches.length) {
+      chronicleSearchResults.innerHTML = "";
+      chronicleSearchResults.hidden = true;
+      return;
+    }
+
+    chronicleSearchResults.hidden = false;
+    chronicleSearchResults.innerHTML = matches.slice(0, 15).map(m =>
+      `<button type="button" class="chronicle-search-hit" data-hit-kind="${m.kind}" data-hit-id="${m.id}">`
+      + `<span class="chronicle-hit-badge">${escapeHtml(m.badge)}</span>`
+      + `<span class="chronicle-hit-title">${escapeHtml(m.title)}</span>`
+      + (m.snippet ? `<span class="chronicle-hit-snippet">${escapeHtml(m.snippet)}</span>` : "")
+      + `</button>`
+    ).join("");
+
+    chronicleSearchResults.querySelectorAll(".chronicle-search-hit").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const hitId = Number(btn.dataset.hitId);
+        if (btn.dataset.hitKind === "chapter") {
+          activeChapterId = hitId;
+          const ch = (chaptersData?.chapters || []).find(c => c.id === hitId);
+          if (ch?.tomo) activeTomoNumber = ch.tomo;
+          syncReadingUrl();
+          renderChapterView();
+          updateJourneyPresentation();
+          focusReader();
+        } else {
+          jumpToPost(hitId);
+        }
+      });
+    });
+  }
+
+  if (chronicleSearchInput) {
+    chronicleSearchInput.addEventListener("input", runChronicleSearch);
+    chronicleSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        clearChronicleSearch();
+        chronicleSearchInput.blur();
+      }
+    });
+  }
+
   // 1. Carrega lista de heróis do arquivo central heroes.json
   async function initHeroes() {
     try {
@@ -120,6 +241,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     currentHero = hero;
     currentState = null;
     // A troca de herói recarrega a temporada escolhida para ele.
+    clearChronicleSearch();
     seasonsCatalog = null;
     activeSeason = null;
     chaptersData = null;
@@ -192,26 +314,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Marca e links do rodapé também preservam a seleção do aventureiro.
     document.querySelectorAll('a.brand, .footer-links a[href], a.post-day-badge[href]').forEach(link => {
       const href = link.getAttribute("href");
-      if (/^(index|mapa|ficha|sobre)\.html(?:\?|$)/.test(href || "")) {
+      if (/^\/?(?:index|mapa|ficha|sobre|abates)(?:\.html)?(?:[?#]|$)/.test(href || "")) {
         link.href = `${href.split("?")[0]}?hero=${encodeURIComponent(hero.id)}`;
       }
     });
 
     // Links de navegação preservando o herói
     if (linkSobre) {
-      linkSobre.href = `sobre.html?hero=${hero.id}`;
+      linkSobre.href = `sobre.html?hero=${encodeURIComponent(hero.id)}`;
     }
     if (linkCronicas) {
-      linkCronicas.href = `index.html?hero=${hero.id}`;
+      linkCronicas.href = `index.html?hero=${encodeURIComponent(hero.id)}`;
     }
     if (linkFicha) {
-      linkFicha.href = `ficha.html?hero=${hero.id}`;
+      linkFicha.href = `ficha.html?hero=${encodeURIComponent(hero.id)}`;
     }
     if (linkMapa) {
-      linkMapa.href = `mapa.html?hero=${hero.id}`;
+      linkMapa.href = `mapa.html?hero=${encodeURIComponent(hero.id)}`;
+    }
+    if (linkAbates) {
+      linkAbates.href = `abates.html?hero=${encodeURIComponent(hero.id)}`;
     }
     if (btnBackCronicas) {
-      btnBackCronicas.href = `index.html?hero=${hero.id}`;
+      btnBackCronicas.href = `index.html?hero=${encodeURIComponent(hero.id)}`;
     }
 
     // Página Sobre
@@ -236,7 +361,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       el.textContent = `data/heroes/${hero.id}/${el.dataset.heroDocument}`;
     });
 
-    document.title = `${hero.name} — ${hero.title} | Devil's Bob MUD`;
+    if (!document.getElementById("abates-table")) {
+      document.title = `${hero.name} — ${hero.title} | Devil's Bob MUD`;
+    }
     renderQuickStats(hero);
     updateProfileSummary();
     updateJourneyPresentation();
@@ -310,8 +437,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function loadStateForHero(hero, version) {
+    if (!heroQuickStatsEl && !fichaContainer) return;
+    if (!hero.quick_stats || hero.quick_stats.as_of_day == null) return;
     try {
-      const res = await fetch(`data/heroes/${hero.id}/state.json`);
+      const res = await fetch(`data/heroes/${encodeURIComponent(hero.id)}/state.json`);
       if (version !== heroLoadVersion) return;
       if (!res.ok) return;
       const state = await res.json();
@@ -474,6 +603,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const requested = userNavigation ? null : params.get("chapter");
     activeChapterId = requested !== null && loaded?.chapters?.some(c => c.id === Number(requested)) ? Number(requested) : defaultChapterId();
     if (userNavigation && season.model !== "capitulos") { activeDay = latestPostId; activeCycle = Math.max(1,Math.ceil(latestPostId/10)); }
+    if (userNavigation) clearChronicleSearch();
     localStorage.setItem("active_season:"+hero.id, season.id);
     const next = new URL(location.href);
     next.searchParams.set("hero",hero.id); next.searchParams.set("season",season.id);
@@ -554,7 +684,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           + '<h2 class="post-title">' + escapeHtml(chapter.title || ("Capítulo " + chapter.id)) + "</h2>"
           + (chapter.in_game_time ? '<div class="post-location"><span>🏛️ ' + escapeHtml(chapter.in_game_time) + "</span></div>" : "")
           + (chapter.excerpt ? '<p class="chapter-excerpt">' + escapeHtml(chapter.excerpt) + "</p>" : "")
-          + '<div class="post-body">' + chapter.content.map(p => "<p>" + p + "</p>").join("") + "</div>"
+          + '<div class="post-body">' + chapter.content.map(p => "<p>" + escapeHtml(p) + "</p>").join("") + "</div>"
           + '<div class="post-signature">— ' + escapeHtml(currentHero ? currentHero.name : "") + ", " + escapeHtml(currentHero ? (currentHero.title || "Aventureiro") : "Aventureiro") + "</div>"
           + (chapter.tags && chapter.tags.length ? '<div class="post-tags"><span class="label">Marcos:</span>' + chapter.tags.map(t => '<span class="tag-pill">#' + escapeHtml(t) + "</span>").join("") + "</div>" : "")
           + renderChapterParts(chapter)
@@ -579,7 +709,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       + (followingSeason ? '<button data-next-season="'+escapeHtml(followingSeason.id)+'">Continuar na Temporada '+followingSeason.number+' →</button>' : '') + '</nav>';
     postsContainer.innerHTML = html;
     postsContainer.querySelectorAll('[data-nav-chapter]').forEach(button=>button.addEventListener('click',()=>{
-      activeChapterId=Number(button.dataset.navChapter); syncReadingUrl(); renderChapterView();updateJourneyPresentation();focusReader();
+      activeChapterId=Number(button.dataset.navChapter);
+      const ch = (chaptersData?.chapters || []).find(c => c.id === activeChapterId);
+      if (ch?.tomo) activeTomoNumber = ch.tomo;
+      syncReadingUrl(); renderChapterView();updateJourneyPresentation();focusReader();
     }));
     postsContainer.querySelectorAll('[data-next-season]').forEach(button=>button.addEventListener('click',async()=>{await activateSeason(button.dataset.nextSeason,undefined,true);focusReader();}));
     if (postCountEl) {
@@ -865,7 +998,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const isLatest = (p.id === latestPostId);
       const shortDate = p.date ? p.date.split(" de ")[0] : "";
       return `
-        <button class="grid-day-cell ${isActive ? "active" : ""} ${isLatest ? "is-latest" : ""}" data-day="${p.id}" aria-current="${isActive ? "page" : "false"}" title="${p.day}: ${p.title} (${p.date})">
+        <button class="grid-day-cell ${isActive ? "active" : ""} ${isLatest ? "is-latest" : ""}" data-day="${p.id}" aria-current="${isActive ? "page" : "false"}" title="${escapeHtml(p.day || `Dia ${p.id}`)}: ${escapeHtml(p.title)} (${escapeHtml(p.date || "")})">
           ${isLatest ? `<span class="cell-latest-badge">★ ÚLTIMO</span>` : ""}
           <span class="cell-day-num">Dia ${p.id}</span>
           <span class="cell-entry-title">${escapeHtml(p.title)}</span>
@@ -1009,17 +1142,17 @@ document.addEventListener("DOMContentLoaded", async () => {
           </div>` : ""}
 
           <div class="post-body">
-            ${(post.content || []).map(p => `<p>${p}</p>`).join("")}
+            ${(post.content || []).map(p => `<p>${escapeHtml(p)}</p>`).join("")}
           </div>
 
           <div class="post-signature">
-            — ${currentHero.name}, ${currentHero.title || "Aventureiro"}
+            — ${escapeHtml(currentHero.name)}, ${escapeHtml(currentHero.title || "Aventureiro")}
           </div>
 
           ${post.tags && post.tags.length > 0 ? `
             <div class="post-tags">
               <span class="label">Marcos:</span>
-              ${post.tags.map(t => `<span class="tag-pill">#${t}</span>`).join("")}
+              ${post.tags.map(t => `<span class="tag-pill">#${escapeHtml(t)}</span>`).join("")}
             </div>
           ` : ""}
 
@@ -1179,13 +1312,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   // 4. Carrega e renderiza a ficha viva do herói ativo
   async function loadFichaForHero(hero, version) {
     if (!fichaContainer) return;
-    fichaContainer.innerHTML = `<div style="text-align: center; padding: 2rem; color: var(--text-secondary);">Carregando ficha de ${hero.name}...</div>`;
+    fichaContainer.innerHTML = `<div style="text-align: center; padding: 2rem; color: var(--text-secondary);">Carregando ficha de ${escapeHtml(hero.name)}...</div>`;
     
     try {
-      const res = await fetch(`data/heroes/${hero.id}/ficha.md`);
+      const res = await fetch(`data/heroes/${encodeURIComponent(hero.id)}/ficha.md`);
       if (version !== heroLoadVersion) return;
       if (!res.ok) {
-        fichaContainer.innerHTML = `<p style="color: var(--text-secondary); text-align: center;">Ficha viva não encontrada para ${hero.name}.</p>`;
+        fichaContainer.innerHTML = `<p style="color: var(--text-secondary); text-align: center;">Ficha viva não encontrada para ${escapeHtml(hero.name)}.</p>`;
         return;
       }
       const md = await res.text();
@@ -1245,7 +1378,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     function formatInline(text) {
       const safe = escapeHtml(text);
       return safe
-        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, rawHref) => {
+          const href = rawHref.trim();
+          const allowed = /^(https?:\/\/|\/(?!\/)|\.{1,2}\/|[a-z0-9_-]+\.html(?:[?#]|$))/i.test(href);
+          if (!allowed) return label;
+          return `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+        })
         .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
         .replace(/\*(.*?)\*/g, "<em>$1</em>")
         .replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -1370,12 +1508,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const season = activeSeason?.id || new URLSearchParams(location.search).get("season") || localStorage.getItem("active_season:"+currentHero.id);
     document.querySelectorAll('a[href]').forEach(link => {
       const href = link.getAttribute("href");
-      if (!/^(index|mapa|ficha|sobre)\.html(?:[?#]|$)/.test(href || "")) return;
+      if (!/^\/?(?:index|mapa|ficha|sobre|abates)(?:\.html)?(?:[?#]|$)/.test(href || "")) return;
       const url = new URL(href,location.href); url.searchParams.set("hero",currentHero.id);
       if (season) url.searchParams.set("season",season);
       const reading = new URLSearchParams(location.search);
       ["day","chapter"].forEach(key => {if (reading.has(key)) url.searchParams.set(key,reading.get(key)); else url.searchParams.delete(key);});
-      link.setAttribute("href",url.pathname.split("/").at(-1)+url.search+url.hash);
+      const basePath = href.startsWith("/") ? url.pathname : (url.pathname.split("/").at(-1) || "index.html");
+      link.setAttribute("href", basePath + url.search + url.hash);
     });
   }
   function syncReadingUrl() {
